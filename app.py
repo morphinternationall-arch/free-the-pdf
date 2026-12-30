@@ -110,6 +110,10 @@ class App(_BASE):
         self._imgref = None
         self._cancel = threading.Event()
         self.custom_wordlist = None
+        self._spin_on = False
+        self._spin_angle = 0
+        self._spin_tries = 0
+        self._spin_last = ""
         self._build()
 
     # ------------------------------- layout ------------------------------- #
@@ -271,10 +275,10 @@ class App(_BASE):
         ttk.Button(f, text="Cargar diccionario propio… (opcional)",
                    command=self._pick_wordlist).pack(anchor="w", pady=(2, 0))
 
-        self.prog = ttk.Progressbar(f, mode="indeterminate", length=260)
-        self.prog.pack(anchor="w", pady=(10, 2))
-        self.prog_lbl = ttk.Label(f, text="", style="Muted.TLabel")
-        self.prog_lbl.pack(anchor="w")
+        self.spin = tk.Canvas(f, width=120, height=120, highlightthickness=0, bg=BG)
+        self.spin.pack(pady=(12, 2))
+        self.prog_lbl = ttk.Label(f, text="", style="Muted.TLabel", anchor="center")
+        self.prog_lbl.pack()
 
         btns = ttk.Frame(f); btns.pack(anchor="w", pady=10)
         self.btn_guess = ttk.Button(btns, text="Intentar adivinar", style="Accent.TButton",
@@ -543,7 +547,7 @@ class App(_BASE):
         self._cancel.clear()
         self.btn_guess.config(state="disabled")
         self.btn_cancel.config(state="normal")
-        self.prog.start(12)
+        self._spin_start()
         hints = ", ".join(x for x in (self.clave.get(), self.pistas.get()) if x.strip())
         args = (pdfs, wl, self.mutate.get(), pmin, pmax, hints)
         threading.Thread(target=self._do_adivinar, args=args, daemon=True).start()
@@ -553,8 +557,41 @@ class App(_BASE):
         self.write("Cancelando…")
 
     def _guess_progress(self, tries, last):
-        self.after(0, lambda: self.prog_lbl.config(
-            text=f"probadas: {tries:,} · última: {last[:24]}"))
+        self.after(0, self._set_progress, tries, last)
+
+    def _set_progress(self, tries, last):
+        self._spin_tries = tries
+        self._spin_last = last
+        self.prog_lbl.config(text=f"última: {last[:24]}")
+
+    # --- círculo de doble anillo (dibujado en Canvas) ---
+    def _spin_start(self):
+        self._spin_on = True
+        self._spin_tries = 0
+        self._spin_last = ""
+        self._spin_tick()
+
+    def _spin_stop(self):
+        self._spin_on = False
+        self.spin.delete("all")
+        self.prog_lbl.config(text="")
+
+    def _spin_tick(self):
+        if not self._spin_on:
+            return
+        self._spin_angle = (self._spin_angle + 9) % 360
+        a = self._spin_angle
+        c = self.spin
+        c.delete("all")
+        # anillo exterior (verde) y anillo interior (verde claro), sentidos opuestos
+        c.create_arc(14, 14, 106, 106, start=a, extent=150, style="arc",
+                     outline=ACC, width=7)
+        c.create_arc(30, 30, 90, 90, start=-int(a * 1.4) % 360, extent=130,
+                     style="arc", outline=TINTB, width=6)
+        c.create_text(60, 54, text=f"{self._spin_tries:,}", fill=TXT,
+                      font=("Segoe UI", 15, "bold"))
+        c.create_text(60, 74, text="probando", fill=MUT, font=("Segoe UI", 8))
+        self.after(33, self._spin_tick)
 
     def _do_adivinar(self, pdfs, wl, mutate, pmin, pmax, hints):
         try:
@@ -583,8 +620,7 @@ class App(_BASE):
             self.after(0, self._guess_done)
 
     def _guess_done(self):
-        self.prog.stop()
-        self.prog_lbl.config(text="")
+        self._spin_stop()
         self.btn_guess.config(state="normal")
         self.btn_cancel.config(state="disabled")
 
