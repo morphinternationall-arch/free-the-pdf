@@ -63,7 +63,7 @@ python app.py
 
 | Tipo | Qué pasa | ¿Necesitas la clave? |
 |------|----------|----------------------|
-| **Apertura** | El PDF pide clave al abrirlo | Sí — escríbela o deja que pruebe variantes del RFC/pistas |
+| **Apertura** | El PDF pide clave al abrirlo | Sí — escríbela o deja que pruebe variantes de la contraseña/pistas |
 | **Edición / permisos** | Abre, pero no deja editar/imprimir/copiar | **No** — se quita sola |
 
 ---

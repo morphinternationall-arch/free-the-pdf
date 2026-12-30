@@ -37,16 +37,73 @@ try:
 except Exception:
     HAS_VIEWER = False
 
+# ------------------------------- paleta -------------------------------- #
+BG = "#ffffff"      # fondo
+SURF = "#f9fafb"    # superficies suaves (log)
+ACC = "#10b981"     # acento (verde)
+ACCD = "#059669"    # acento oscuro (hover)
+TXT = "#111827"     # texto
+MUT = "#6b7280"     # texto tenue
+BORD = "#e5e7eb"    # bordes
+TINT = "#ecfdf5"    # verde muy claro (zona de soltar)
+TINTB = "#a7f3d0"   # borde verde claro
+VIEW_BAR = "#111827"
+VIEW_BG = "#1f2937"
+
+
+def apply_theme(root):
+    style = ttk.Style(root)
+    try:
+        style.theme_use("clam")
+    except Exception:
+        pass
+    root.configure(bg=BG)
+    base_font = ("Segoe UI", 10)
+    style.configure(".", background=BG, foreground=TXT, font=base_font,
+                    bordercolor=BORD, focuscolor=ACC)
+    style.configure("TFrame", background=BG)
+    style.configure("TLabel", background=BG, foreground=TXT)
+    style.configure("Muted.TLabel", background=BG, foreground=MUT)
+    style.configure("Title.TLabel", background=BG, foreground=TXT,
+                    font=("Segoe UI", 19, "bold"))
+    # botones
+    style.configure("TButton", background="#f3f4f6", foreground=TXT,
+                    borderwidth=1, relief="flat", padding=(10, 6))
+    style.map("TButton",
+              background=[("active", "#e5e7eb"), ("pressed", "#e5e7eb")],
+              bordercolor=[("!disabled", BORD)])
+    style.configure("Accent.TButton", background=ACC, foreground="#ffffff",
+                    font=("Segoe UI", 10, "bold"), borderwidth=0, padding=(16, 9))
+    style.map("Accent.TButton",
+              background=[("active", ACCD), ("pressed", ACCD),
+                          ("disabled", "#9ca3af")])
+    # entradas
+    style.configure("TEntry", fieldbackground="#ffffff", bordercolor=BORD,
+                    lightcolor=BORD, darkcolor=BORD, padding=5)
+    style.configure("TCheckbutton", background=BG, foreground=TXT)
+    style.map("TCheckbutton", background=[("active", BG)])
+    style.configure("TRadiobutton", background=BG, foreground=TXT)
+    style.map("TRadiobutton", background=[("active", BG)])
+    # notebook
+    style.configure("TNotebook", background=BG, borderwidth=0, tabmargins=(0, 4, 0, 0))
+    style.configure("TNotebook.Tab", background=BG, foreground=MUT,
+                    padding=(14, 7), borderwidth=0, font=("Segoe UI", 10))
+    style.map("TNotebook.Tab",
+              background=[("selected", BG)],
+              foreground=[("selected", ACCD)],
+              font=[("selected", ("Segoe UI", 10, "bold"))])
+    style.configure("TPanedwindow", background=BORD)
+
 
 class App(_BASE):
     def __init__(self):
         super().__init__()
         self.title("FREE THE PDF")
-        self.geometry("1060x700")
-        self.minsize(900, 620)
+        self.geometry("1080x720")
+        self.minsize(940, 640)
+        apply_theme(self)
         self.items: list[str] = []
         self.replace = tk.BooleanVar(value=False)
-        # estado del visor
         self.doc = None
         self.page_idx = 0
         self.zoom = 1.0
@@ -55,48 +112,54 @@ class App(_BASE):
 
     # ------------------------------- layout ------------------------------- #
     def _build(self):
-        tk.Label(self, text="🔓  FREE THE PDF", font=("Segoe UI", 17, "bold")
-                 ).pack(anchor="w", padx=12, pady=(10, 0))
-        tk.Label(self, text="Caja de herramientas para tus PDFs — con visor incluido.",
-                 fg="#555").pack(anchor="w", padx=12)
+        head = ttk.Frame(self)
+        head.pack(fill="x", padx=18, pady=(14, 6))
+        ttk.Label(head, text="🔓", font=("Segoe UI", 20)).pack(side="left")
+        box = ttk.Frame(head); box.pack(side="left", padx=10)
+        ttk.Label(box, text="FREE THE PDF", style="Title.TLabel").pack(anchor="w")
+        ttk.Label(box, text="Caja de herramientas para tus PDFs — con visor incluido.",
+                  style="Muted.TLabel").pack(anchor="w")
+        ttk.Separator(self).pack(fill="x", padx=18)
 
-        main = tk.PanedWindow(self, orient="horizontal", sashwidth=6, bg="#ddd")
-        main.pack(fill="both", expand=True, padx=10, pady=10)
-
-        left = tk.Frame(main)
-        right = tk.Frame(main, bg="#2b2b2b")
-        main.add(left, minsize=430, width=470)
-        main.add(right, minsize=360)
-
+        main = ttk.Panedwindow(self, orient="horizontal")
+        main.pack(fill="both", expand=True, padx=14, pady=12)
+        left = ttk.Frame(main, padding=(0, 0, 10, 0))
+        right = ttk.Frame(main)
+        main.add(left, weight=0)
+        main.add(right, weight=1)
         self._build_left(left)
         self._build_viewer(right)
 
     def _build_left(self, left):
-        # zona de soltar
-        hint = ("⬇  Arrastra aquí tus PDFs o carpetas" if HAS_DND
+        left.configure(width=470)
+        hint = ("⬇   Arrastra aquí tus PDFs o carpetas" if HAS_DND
                 else "Usa los botones para agregar PDFs o carpetas")
-        self.drop = tk.Label(left, text=hint, height=2, fg="#0a6", bg="#eef7f2",
-                             relief="ridge", bd=2, font=("Segoe UI", 10, "bold"))
-        self.drop.pack(fill="x", pady=(0, 4))
+        self.drop = tk.Label(left, text=hint, height=2, fg=ACCD, bg=TINT,
+                             bd=0, highlightthickness=1, highlightbackground=TINTB,
+                             font=("Segoe UI", 10, "bold"))
+        self.drop.pack(fill="x", pady=(0, 8))
         if HAS_DND:
             self.drop.drop_target_register(DND_FILES)
             self.drop.dnd_bind("<<Drop>>", self.on_drop)
 
-        row = tk.Frame(left); row.pack(fill="x")
-        tk.Button(row, text="Agregar PDF…", command=self.add_file).pack(side="left")
-        tk.Button(row, text="Agregar carpeta…", command=self.add_folder).pack(side="left", padx=6)
-        tk.Button(row, text="Limpiar", command=self.clear).pack(side="left")
+        row = ttk.Frame(left); row.pack(fill="x")
+        ttk.Button(row, text="Agregar PDF…", command=self.add_file).pack(side="left")
+        ttk.Button(row, text="Agregar carpeta…", command=self.add_folder).pack(side="left", padx=6)
+        ttk.Button(row, text="Limpiar", command=self.clear).pack(side="left")
 
-        self.listbox = tk.Listbox(left, height=5)
-        self.listbox.pack(fill="x", pady=6)
+        self.listbox = tk.Listbox(left, height=5, bd=0, relief="flat",
+                                  highlightthickness=1, highlightbackground=BORD,
+                                  selectbackground=ACC, selectforeground="#ffffff",
+                                  activestyle="none", font=("Segoe UI", 9),
+                                  fg=TXT, bg="#ffffff")
+        self.listbox.pack(fill="x", pady=8)
         self.listbox.bind("<<ListboxSelect>>", self.on_select)
 
-        tk.Checkbutton(left, text="Reemplazar originales (si no, crea copias nuevas)",
-                       variable=self.replace).pack(anchor="w")
+        ttk.Checkbutton(left, text="Reemplazar originales (si no, crea copias nuevas)",
+                        variable=self.replace).pack(anchor="w")
 
-        # pestañas de acciones
         nb = ttk.Notebook(left)
-        nb.pack(fill="x", pady=8)
+        nb.pack(fill="x", pady=(10, 8))
         self._tab_liberar(nb)
         self._tab_proteger(nb)
         self._tab_unir(nb)
@@ -104,103 +167,106 @@ class App(_BASE):
         self._tab_comprimir(nb)
         self._tab_metadatos(nb)
 
-        tk.Label(left, text="Registro:", fg="#555").pack(anchor="w")
+        ttk.Label(left, text="Registro", style="Muted.TLabel").pack(anchor="w")
         self.log = scrolledtext.ScrolledText(left, height=8, state="disabled",
-                                             font=("Consolas", 9))
-        self.log.pack(fill="both", expand=True)
+                                             font=("Consolas", 9), relief="flat",
+                                             bd=0, bg=SURF, fg="#374151",
+                                             highlightthickness=1, highlightbackground=BORD)
+        self.log.pack(fill="both", expand=True, pady=(2, 0))
 
     def _tab(self, nb, title):
-        f = tk.Frame(nb, padx=8, pady=8)
+        f = ttk.Frame(nb, padding=14)
         nb.add(f, text=title)
         return f
 
     def _tab_liberar(self, nb):
         f = self._tab(nb, "Liberar")
-        tk.Label(f, text="Quita contraseña de apertura y/o de edición.").pack(anchor="w")
-        tk.Label(f, text="RFC o contraseña (si la conoces):").pack(anchor="w", pady=(6, 0))
-        self.clave = tk.Entry(f, width=42); self.clave.pack(anchor="w")
-        tk.Label(f, text="Pistas extra, separadas por coma (opcional):", fg="#555").pack(anchor="w", pady=(4, 0))
-        self.pistas = tk.Entry(f, width=42); self.pistas.pack(anchor="w")
-        tk.Button(f, text="Desbloquear  ▶", bg="#0a6", fg="white",
-                  font=("Segoe UI", 10, "bold"),
-                  command=lambda: self._go(self._do_liberar)).pack(anchor="w", pady=8)
+        ttk.Label(f, text="Quita la contraseña de apertura y/o de edición.").pack(anchor="w")
+        ttk.Label(f, text="Contraseña (si la conoces):", style="Muted.TLabel").pack(anchor="w", pady=(10, 2))
+        self.clave = ttk.Entry(f, width=40); self.clave.pack(anchor="w")
+        ttk.Label(f, text="Pistas extra, separadas por coma (opcional):",
+                  style="Muted.TLabel").pack(anchor="w", pady=(8, 2))
+        self.pistas = ttk.Entry(f, width=40); self.pistas.pack(anchor="w")
+        ttk.Button(f, text="Desbloquear", style="Accent.TButton",
+                   command=lambda: self._go(self._do_liberar)).pack(anchor="w", pady=12)
 
     def _tab_proteger(self, nb):
         f = self._tab(nb, "Proteger")
-        tk.Label(f, text="Pone contraseña de apertura (AES-256).").pack(anchor="w")
-        tk.Label(f, text="Nueva contraseña:").pack(anchor="w", pady=(6, 0))
-        self.newpw = tk.Entry(f, width=42, show="•"); self.newpw.pack(anchor="w")
+        ttk.Label(f, text="Pone contraseña de apertura (AES-256).").pack(anchor="w")
+        ttk.Label(f, text="Nueva contraseña:", style="Muted.TLabel").pack(anchor="w", pady=(10, 2))
+        self.newpw = ttk.Entry(f, width=40, show="•"); self.newpw.pack(anchor="w")
         self.showpw = tk.BooleanVar(value=False)
-        tk.Checkbutton(f, text="Mostrar", variable=self.showpw,
-                       command=lambda: self.newpw.config(show="" if self.showpw.get() else "•")
-                       ).pack(anchor="w")
-        tk.Button(f, text="Proteger  🔒", bg="#0a6", fg="white",
-                  font=("Segoe UI", 10, "bold"),
-                  command=lambda: self._go(self._do_proteger)).pack(anchor="w", pady=8)
+        ttk.Checkbutton(f, text="Mostrar", variable=self.showpw,
+                        command=lambda: self.newpw.config(show="" if self.showpw.get() else "•")
+                        ).pack(anchor="w", pady=(4, 0))
+        ttk.Button(f, text="Proteger", style="Accent.TButton",
+                   command=lambda: self._go(self._do_proteger)).pack(anchor="w", pady=12)
 
     def _tab_unir(self, nb):
         f = self._tab(nb, "Unir")
-        tk.Label(f, text="Une TODOS los PDFs de la lista en uno solo,\n"
-                         "en el orden en que aparecen.", justify="left").pack(anchor="w")
-        tk.Button(f, text="Unir en un PDF…  🔗", bg="#0a6", fg="white",
-                  font=("Segoe UI", 10, "bold"),
-                  command=lambda: self._go(self._do_unir)).pack(anchor="w", pady=8)
+        ttk.Label(f, text="Une TODOS los PDFs de la lista en uno solo,\n"
+                          "en el orden en que aparecen.", justify="left").pack(anchor="w")
+        ttk.Button(f, text="Unir en un PDF…", style="Accent.TButton",
+                   command=lambda: self._go(self._do_unir)).pack(anchor="w", pady=12)
 
     def _tab_dividir(self, nb):
         f = self._tab(nb, "Dividir")
         self.split_mode = tk.StringVar(value="pagina")
-        tk.Radiobutton(f, text="Una página por archivo", variable=self.split_mode,
-                       value="pagina").pack(anchor="w")
-        tk.Radiobutton(f, text="Por rangos:", variable=self.split_mode,
-                       value="rango").pack(anchor="w")
-        self.rangos = tk.Entry(f, width=30); self.rangos.pack(anchor="w", padx=22)
-        tk.Label(f, text="ej.  1-3,5,8-10", fg="#555").pack(anchor="w", padx=22)
-        tk.Button(f, text="Dividir  ✂️", bg="#0a6", fg="white",
-                  font=("Segoe UI", 10, "bold"),
-                  command=lambda: self._go(self._do_dividir)).pack(anchor="w", pady=8)
+        ttk.Radiobutton(f, text="Una página por archivo", variable=self.split_mode,
+                        value="pagina").pack(anchor="w")
+        ttk.Radiobutton(f, text="Por rangos:", variable=self.split_mode,
+                        value="rango").pack(anchor="w", pady=(4, 0))
+        self.rangos = ttk.Entry(f, width=28); self.rangos.pack(anchor="w", padx=24, pady=(2, 0))
+        ttk.Label(f, text="ej.  1-3,5,8-10", style="Muted.TLabel").pack(anchor="w", padx=24)
+        ttk.Button(f, text="Dividir", style="Accent.TButton",
+                   command=lambda: self._go(self._do_dividir)).pack(anchor="w", pady=12)
 
     def _tab_comprimir(self, nb):
         f = self._tab(nb, "Comprimir")
-        tk.Label(f, text="Optimiza y reduce el tamaño de cada PDF.\n"
-                         "Si no logra reducir, deja el original intacto.",
-                 justify="left").pack(anchor="w")
-        tk.Button(f, text="Comprimir  🗜️", bg="#0a6", fg="white",
-                  font=("Segoe UI", 10, "bold"),
-                  command=lambda: self._go(self._do_comprimir)).pack(anchor="w", pady=8)
+        ttk.Label(f, text="Optimiza y reduce el tamaño de cada PDF.\n"
+                          "Si no logra reducir, deja el original intacto.",
+                  justify="left").pack(anchor="w")
+        ttk.Button(f, text="Comprimir", style="Accent.TButton",
+                   command=lambda: self._go(self._do_comprimir)).pack(anchor="w", pady=12)
 
     def _tab_metadatos(self, nb):
         f = self._tab(nb, "Metadatos")
-        tk.Label(f, text="Borra autor, título, software y datos XMP.").pack(anchor="w")
-        tk.Button(f, text="Ver metadatos del seleccionado",
-                  command=self._do_ver_meta).pack(anchor="w", pady=(6, 2))
-        tk.Button(f, text="Limpiar metadatos  🧹", bg="#0a6", fg="white",
-                  font=("Segoe UI", 10, "bold"),
-                  command=lambda: self._go(self._do_metadatos)).pack(anchor="w", pady=6)
+        ttk.Label(f, text="Borra autor, título, software y datos XMP.").pack(anchor="w")
+        ttk.Button(f, text="Ver metadatos del seleccionado",
+                   command=self._do_ver_meta).pack(anchor="w", pady=(10, 4))
+        ttk.Button(f, text="Limpiar metadatos", style="Accent.TButton",
+                   command=lambda: self._go(self._do_metadatos)).pack(anchor="w", pady=(2, 0))
 
     # ------------------------------- visor ------------------------------- #
     def _build_viewer(self, right):
-        bar = tk.Frame(right, bg="#2b2b2b"); bar.pack(fill="x")
-        mk = lambda t, c: tk.Button(bar, text=t, command=c, width=3)
-        mk("◀", self.prev_page).pack(side="left", padx=2, pady=4)
-        mk("▶", self.next_page).pack(side="left")
-        self.pagelbl = tk.Label(bar, text="—", bg="#2b2b2b", fg="white", width=12)
-        self.pagelbl.pack(side="left", padx=6)
-        mk("–", lambda: self.set_zoom(0.8)).pack(side="left")
-        mk("+", lambda: self.set_zoom(1.25)).pack(side="left", padx=2)
+        bar = tk.Frame(right, bg=VIEW_BAR, height=42)
+        bar.pack(fill="x")
 
-        wrap = tk.Frame(right, bg="#2b2b2b")
+        def vb(txt, cmd):
+            return tk.Button(bar, text=txt, command=cmd, bd=0, relief="flat",
+                             bg="#374151", fg="#ffffff", activebackground="#4b5563",
+                             activeforeground="#ffffff", font=("Segoe UI", 11),
+                             width=3, cursor="hand2")
+        vb("◀", self.prev_page).pack(side="left", padx=(8, 2), pady=6)
+        vb("▶", self.next_page).pack(side="left")
+        self.pagelbl = tk.Label(bar, text="—", bg=VIEW_BAR, fg="#e5e7eb",
+                                font=("Segoe UI", 10), width=12)
+        self.pagelbl.pack(side="left", padx=8)
+        vb("–", lambda: self.set_zoom(0.8)).pack(side="left")
+        vb("+", lambda: self.set_zoom(1.25)).pack(side="left", padx=2)
+
+        wrap = tk.Frame(right, bg=VIEW_BG)
         wrap.pack(fill="both", expand=True)
-        self.canvas = tk.Canvas(wrap, bg="#3a3a3a", highlightthickness=0)
-        vsb = tk.Scrollbar(wrap, orient="vertical", command=self.canvas.yview)
+        self.canvas = tk.Canvas(wrap, bg=VIEW_BG, highlightthickness=0)
+        vsb = ttk.Scrollbar(wrap, orient="vertical", command=self.canvas.yview)
         self.canvas.configure(yscrollcommand=vsb.set)
         vsb.pack(side="right", fill="y")
         self.canvas.pack(side="left", fill="both", expand=True)
 
-        msg = ("Selecciona un PDF de la lista para verlo aquí."
-               if HAS_VIEWER else
-               "Visor no disponible (instala pypdfium2 para activarlo).")
-        self.canvas.create_text(180, 120, text=msg, fill="#bbb", width=300,
-                                font=("Segoe UI", 10), tags="placeholder")
+        msg = ("Selecciona un PDF de la lista\npara verlo aquí." if HAS_VIEWER
+               else "Visor no disponible\n(instala pypdfium2 para activarlo).")
+        self.canvas.create_text(200, 140, text=msg, fill="#9ca3af", width=320,
+                                justify="center", font=("Segoe UI", 11), tags="ph")
 
     def _load_viewer(self, path):
         if not HAS_VIEWER:
@@ -208,16 +274,16 @@ class App(_BASE):
         try:
             if self.doc is not None:
                 self.doc.close()
-            self.doc = pdfium.PdfDocument(path)   # falla si tiene clave de apertura
+            self.doc = pdfium.PdfDocument(path)
             self.page_idx = 0
             self.zoom = 1.0
             self.render_page()
         except Exception:
             self.doc = None
             self.canvas.delete("all")
-            self.canvas.create_text(180, 120,
+            self.canvas.create_text(200, 140,
                 text="🔒 No se puede previsualizar\n(¿tiene contraseña de apertura?\nLibéralo primero).",
-                fill="#ddd", width=320, justify="center", font=("Segoe UI", 10))
+                fill="#e5e7eb", width=320, justify="center", font=("Segoe UI", 11))
             self.pagelbl.config(text="—")
 
     def render_page(self):
@@ -227,14 +293,14 @@ class App(_BASE):
         self.page_idx = max(0, min(self.page_idx, n - 1))
         page = self.doc[self.page_idx]
         w_pt, h_pt = page.get_size()
-        cw = max(self.canvas.winfo_width(), 300)
-        scale = (cw - 24) / w_pt * self.zoom
+        cw = max(self.canvas.winfo_width(), 320)
+        scale = (cw - 40) / w_pt * self.zoom
         scale = max(0.2, min(scale, 5.0))
         pil = page.render(scale=scale).to_pil()
         self._imgref = ImageTk.PhotoImage(pil)
         self.canvas.delete("all")
-        self.canvas.create_image(cw // 2, 10, anchor="n", image=self._imgref)
-        self.canvas.configure(scrollregion=(0, 0, cw, pil.height + 20))
+        self.canvas.create_image(cw // 2, 16, anchor="n", image=self._imgref)
+        self.canvas.configure(scrollregion=(0, 0, cw, pil.height + 32))
         self.pagelbl.config(text=f"{self.page_idx + 1} / {n}")
 
     def prev_page(self):
@@ -305,7 +371,7 @@ class App(_BASE):
     def _do_liberar(self):
         if not self.clave.get().strip() and not self.pistas.get().strip():
             if not messagebox.askyesno("FREE THE PDF",
-                "Sin RFC/contraseña solo podré quitar restricciones de EDICIÓN "
+                "Sin contraseña solo podré quitar restricciones de EDICIÓN "
                 "y abrir los que no tengan clave de apertura. ¿Continuar?"):
                 return
         cands = core.build_candidates(self.clave.get(), self.pistas.get())
