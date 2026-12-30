@@ -14,6 +14,7 @@ Uso legítimo: solo con documentos que te pertenecen o estás autorizado a abrir
 
 from __future__ import annotations
 import os
+import subprocess
 import threading
 import tkinter as tk
 from tkinter import ttk, filedialog, scrolledtext, messagebox
@@ -275,6 +276,16 @@ class App(_BASE):
         ttk.Button(f, text="Cargar diccionario propio… (opcional)",
                    command=self._pick_wordlist).pack(anchor="w", pady=(2, 0))
 
+        cpu = ttk.Frame(f); cpu.pack(anchor="w", pady=(10, 0))
+        ttk.Label(cpu, text="Núcleos de CPU:", style="Muted.TLabel").pack(side="left")
+        self.cpu_scale = ttk.Scale(cpu, from_=1, to=core.max_workers(),
+                                   length=130, command=self._cpu_update)
+        self.cpu_scale.set(core.recommended_workers())
+        self.cpu_scale.pack(side="left", padx=6)
+        self.cpu_lbl = ttk.Label(cpu, text="", style="Muted.TLabel")
+        self.cpu_lbl.pack(side="left")
+        self._cpu_update(None)
+
         # El círculo y su etiqueta solo se muestran mientras se adivina
         # (se empaquetan en _spin_start), para no ocupar espacio en reposo.
         self.spin = tk.Canvas(f, width=120, height=120, highlightthickness=0, bg=BG)
@@ -287,6 +298,13 @@ class App(_BASE):
         self.btn_cancel = ttk.Button(btns, text="Cancelar", command=self._cancel_guess,
                                      state="disabled")
         self.btn_cancel.pack(side="left", padx=8)
+        ttk.Button(btns, text="Exportar hash (GPU)",
+                   command=self._do_export_hash).pack(side="left")
+
+    def _cpu_update(self, _evt):
+        n = max(1, round(self.cpu_scale.get()))
+        tot = core.cpu_total()
+        self.cpu_lbl.config(text=f"{n} de {tot}  (~{round(n * 100 / tot)}%)")
 
     # ------------------------------- visor ------------------------------- #
     def _build_viewer(self, right):
@@ -605,10 +623,11 @@ class App(_BASE):
                 nm = os.path.basename(p)
                 self.write(f"  probando {nm} …")
                 it = core.iter_guess(hints, wl, mutate, pmin, pmax)
-                workers = min(12, (os.cpu_count() or 1))
+                workers = max(1, round(self.cpu_scale.get()))
                 pw, tries, canc = core.crack(
                     p, it, should_cancel=self._cancel.is_set,
-                    on_progress=self._guess_progress, workers=workers)
+                    on_progress=self._guess_progress, workers=workers,
+                    processes=True)
                 if canc:
                     self.write(f"✋ cancelado en {nm} (tras {tries:,} intentos)")
                     break
@@ -629,6 +648,59 @@ class App(_BASE):
         self.btn_guess.config(state="normal")
         self.btn_cancel.config(state="disabled")
 
+    # --------------------------- exportar hash (GPU) --------------------- #
+    def _do_export_hash(self):
+        pdfs = [p for p in self._pdfs() if core.pdf_status(p) == "apertura"]
+        if not pdfs:
+            messagebox.showinfo("FREE THE PDF",
+                                "No hay PDFs con contraseña de apertura en la lista.")
+            return
+        out = filedialog.asksaveasfilename(
+            title="Guardar hash para hashcat/John", defaultextension=".hash",
+            initialfile="pdf.hash", filetypes=[("Hash", "*.hash"), ("Todos", "*.*")])
+        if not out:
+            return
+        lines, mode = [], None
+        for p in pdfs:
+            try:
+                h, m, _info = core.extract_pdf_hash(p)
+                lines.append(h); mode = m
+                self.write(f"🔑 hash de {os.path.basename(p)}  (hashcat -m {m})")
+            except Exception as e:
+                self.write(f"✘ {os.path.basename(p)}: {e}")
+        if not lines:
+            return
+        with open(out, "w", encoding="ascii") as fh:
+            fh.write("\n".join(lines) + "\n")
+        self.write(f"Guardado: {out}")
+        cmd = f'hashcat -m {mode} -a 0 "{out}" diccionario.txt'
+        self.write("Para GPU:  " + cmd)
+        hc = core.find_hashcat()
+        if hc and messagebox.askyesno(
+                "hashcat detectado",
+                f"Encontré hashcat:\n{hc}\n\n¿Lanzarlo ahora con un diccionario?"):
+            wl = filedialog.askopenfilename(
+                title="Diccionario para hashcat",
+                filetypes=[("Texto", "*.txt"), ("Todos", "*.*")])
+            if wl:
+                self._run_hashcat(hc, mode, out, wl)
+        elif not hc:
+            self.write("hashcat no detectado. Instálalo y corre el comando de arriba "
+                       "(nota: el hash es experimental; si no lo acepta, usa pdf2john).")
+
+    def _run_hashcat(self, hc, mode, hashfile, wl):
+        args = [hc, "-m", str(mode), "-a", "0", hashfile, wl]
+        try:
+            kw = {}
+            if os.name == "nt":
+                kw["creationflags"] = subprocess.CREATE_NEW_CONSOLE
+            subprocess.Popen(args, cwd=os.path.dirname(hc) or None, **kw)
+            self.write("🚀 hashcat lanzado en una ventana aparte.")
+        except Exception as e:
+            self.write(f"✘ No pude lanzar hashcat: {e}")
+
 
 if __name__ == "__main__":
+    import multiprocessing
+    multiprocessing.freeze_support()   # necesario para multiproceso en el .exe
     App().mainloop()

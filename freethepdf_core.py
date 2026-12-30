@@ -330,11 +330,53 @@ def iter_guess(hints: str = "", wordlist_paths=None, mutate: bool = True,
                 yield str(n).zfill(d)
 
 
+def cpu_total() -> int:
+    return os.cpu_count() or 1
+
+
+def recommended_workers() -> int:
+    """Núcleos recomendados: ~75% de la CPU (deja la máquina usable)."""
+    return max(1, round(cpu_total() * 0.75))
+
+
+def max_workers() -> int:
+    """Tope sugerido: ~80% de la CPU."""
+    return max(1, round(cpu_total() * 0.80))
+
+
+# Worker de multiprocessing (nivel de módulo, picklable).
+_MP_PATH = None
+
+
+def _mp_init(path):
+    global _MP_PATH
+    _MP_PATH = path
+
+
+def _mp_try(pw):
+    try:
+        with pikepdf.open(_MP_PATH, password=pw):
+            return (pw, True)
+    except pikepdf.PasswordError:
+        return (pw, False)
+    except Exception:
+        return (pw, False)
+
+
 def crack(path: str, candidates, should_cancel=None, on_progress=None,
-          workers: int = 1):
+          workers: int = 1, processes: bool = False):
     """Prueba candidatos contra el PDF. Devuelve (password|None, intentos,
-    cancelado:bool). Con workers>1 reparte el trabajo en varios hilos: el
-    límite real es el AES del PDF, así que acelera, pero no linealmente."""
+    cancelado:bool). El límite real es el AES del PDF, así que acelera, pero
+    no linealmente.
+    - processes=True usa varios PROCESOS (un núcleo cada uno); si falla,
+      cae automáticamente a hilos.
+    - processes=False usa hilos."""
+    if processes and workers and workers > 1:
+        try:
+            return _crack_mp(path, candidates, should_cancel, on_progress,
+                             workers)
+        except Exception:
+            pass   # respaldo seguro: hilos
     if workers and workers > 1:
         return _crack_parallel(path, candidates, should_cancel, on_progress,
                                workers)
@@ -401,9 +443,163 @@ def _crack_parallel(path, candidates, should_cancel, on_progress, workers):
     return (found[0], tries[0], cancelled)
 
 
+def _crack_mp(path, candidates, should_cancel, on_progress, workers):
+    """Motor por PROCESOS (un núcleo cada uno). Lazy sobre el iterador."""
+    import multiprocessing as mp
+    ctx = mp.get_context("spawn")
+    pool = ctx.Pool(workers, initializer=_mp_init, initargs=(path,))
+    tries = 0
+    found = None
+    try:
+        for (pw, ok) in pool.imap_unordered(_mp_try, candidates, chunksize=64):
+            tries += 1
+            if on_progress is not None and tries % 200 == 0:
+                on_progress(tries, pw)
+            if ok:
+                found = pw
+                break
+            if should_cancel is not None and should_cancel():
+                break
+    finally:
+        pool.terminate()
+        pool.join()
+    cancelled = (found is None and should_cancel is not None
+                 and should_cancel())
+    return (found, tries, cancelled)
+
+
 def apply_unlock(path: str, password: str, replace: bool) -> str:
     """Guarda el PDF descifrado usando una contraseña ya encontrada."""
     tmp = path + ".ftp.tmp"
     with pikepdf.open(path, password=password) as pdf:
         pdf.save(tmp)
     return _finalize(path, tmp, replace, " SIN CLAVE")
+
+
+# --------------------------------------------------------------------------- #
+# Exportar "hash" del PDF para GPU (hashcat / John).  Lee el diccionario
+# /Encrypt directamente de los bytes (no necesita la contraseña).
+# --------------------------------------------------------------------------- #
+import re as _re
+import shutil as _shutil
+
+
+def _read_pdf_string(data: bytes, i: int):
+    """Lee una cadena PDF en la posición i: <hex> o (literal con escapes).
+    Devuelve (bytes, siguiente_índice)."""
+    while i < len(data) and data[i] in b" \t\r\n\f\x00":
+        i += 1
+    c = data[i:i + 1]
+    if c == b"<":
+        j = data.index(b">", i + 1)
+        hx = bytes(x for x in data[i + 1:j] if x not in b" \t\r\n")
+        if len(hx) % 2:
+            hx += b"0"
+        return bytes.fromhex(hx.decode("ascii")), j + 1
+    if c == b"(":
+        out = bytearray()
+        depth = 1
+        k = i + 1
+        simple = {0x6e: 0x0a, 0x72: 0x0d, 0x74: 0x09, 0x62: 0x08,
+                  0x66: 0x0c, 0x28: 0x28, 0x29: 0x29, 0x5c: 0x5c}
+        while k < len(data) and depth > 0:
+            ch = data[k]
+            if ch == 0x5c:                      # backslash
+                nxt = data[k + 1]
+                if nxt in simple:
+                    out.append(simple[nxt]); k += 2
+                elif 0x30 <= nxt <= 0x37:       # octal (1-3 dígitos)
+                    o = chr(nxt); k += 2; cnt = 1
+                    while cnt < 3 and k < len(data) and 0x30 <= data[k] <= 0x37:
+                        o += chr(data[k]); k += 1; cnt += 1
+                    out.append(int(o, 8) & 0xFF)
+                elif nxt in (0x0a, 0x0d):       # continuación de línea
+                    k += 2
+                    if nxt == 0x0d and k < len(data) and data[k] == 0x0a:
+                        k += 1
+                else:
+                    out.append(nxt); k += 2
+            elif ch == 0x28:                    # (
+                depth += 1; out.append(ch); k += 1
+            elif ch == 0x29:                    # )
+                depth -= 1
+                if depth > 0:
+                    out.append(ch)
+                k += 1
+            else:
+                out.append(ch); k += 1
+        return bytes(out), k
+    return b"", i
+
+
+def _find_value_string(body: bytes, key: bytes):
+    """Busca /O, /U, /OE, /UE (clave exacta, no /OE cuando pides /O)."""
+    m = _re.search(key + rb"(?![A-Za-z])", body)
+    if not m:
+        return b""
+    return _read_pdf_string(body, m.end())[0]
+
+
+def extract_pdf_hash(path: str):
+    """Devuelve (hash_estilo_$pdf$, modo_hashcat, info) para un PDF con
+    contraseña de apertura. Lanza ValueError si no se puede."""
+    data = open(path, "rb").read()
+    mref = _re.search(rb"/Encrypt\s+(\d+)\s+\d+\s+R", data)
+    if not mref:
+        raise ValueError("El PDF no tiene contraseña de apertura (sin /Encrypt).")
+    num = mref.group(1)
+    mobj = _re.search(rb"(?<![0-9])" + _re.escape(num) + rb"\s+0\s+obj(.*?)endobj",
+                      data, _re.S)
+    body = mobj.group(1) if mobj else data
+
+    def _int(key, default=None):
+        m = _re.search(key + rb"\s*(-?\d+)", body)
+        return int(m.group(1)) if m else default
+
+    V = _int(rb"/V", 0) or 0
+    R = _int(rb"/R", 0) or 0
+    # Longitud de clave en BITS (no confundir con el /Length en bytes del
+    # crypt filter). Se deduce de V/R para evitar ese error.
+    if R >= 5 or V >= 5:
+        length = 256
+    elif V == 4:
+        length = 128
+    elif V == 2:
+        length = _int(rb"/Length", 128) or 128
+    else:
+        length = 40
+    P = _int(rb"/P", 0) or 0
+    em = 0 if _re.search(rb"/EncryptMetadata\s+false", body) else 1
+    O = _find_value_string(body, rb"/O")
+    U = _find_value_string(body, rb"/U")
+    if not O or not U or not R:
+        raise ValueError("No pude leer los campos de cifrado del PDF.")
+
+    mid = _re.search(rb"/ID\s*\[", data)
+    idb = _read_pdf_string(data, mid.end())[0] if mid else b""
+
+    # P como entero con signo de 32 bits
+    P = (P & 0xFFFFFFFF)
+    if P >= 0x80000000:
+        P -= 0x100000000
+
+    if R >= 5:
+        U = U[:48]; O = O[:48]
+    else:
+        U = U[:32]; O = O[:32]
+
+    mode = {2: 10400, 3: 10500, 4: 10500, 5: 10600, 6: 10700}.get(R, 10500)
+    h = (f"$pdf${V}*{R}*{length}*{P}*{em}*"
+         f"{len(idb)}*{idb.hex()}*"
+         f"{len(U)}*{U.hex()}*"
+         f"{len(O)}*{O.hex()}")
+    info = {"V": V, "R": R, "length": length, "mode": mode}
+    return h, mode, info
+
+
+def find_hashcat():
+    return _shutil.which("hashcat") or _shutil.which("hashcat.exe")
+
+
+def find_john():
+    return _shutil.which("john") or _shutil.which("john.exe")
