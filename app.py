@@ -68,20 +68,44 @@ def build_candidates(clave: str, pistas: str) -> list[str]:
     return cands
 
 
-def _opens_without_password(path: str) -> bool:
-    try:
-        with pikepdf.open(path):
-            return True
-    except pikepdf.PasswordError:
-        return False
+def _write_decrypted(path: str, password: str, replace: bool):
+    """Guarda el PDF sin cifrado. Cierra el original ANTES de reemplazar
+    (Windows no permite mover sobre un archivo abierto)."""
+    if replace:
+        tmp = path + ".freethepdf.tmp"
+        with pikepdf.open(path, password=password) as pdf:
+            pdf.save(tmp)          # save() sin 'encryption=' elimina toda protección
+        os.replace(tmp, path)
+    else:
+        out = path[:-4] + " SIN CLAVE.pdf" if path.lower().endswith(".pdf") \
+            else path + " SIN CLAVE.pdf"
+        with pikepdf.open(path, password=password) as pdf:
+            pdf.save(out)
 
 
 def unlock_file(path: str, candidates: list[str], replace: bool):
-    """Devuelve (estado, detalle). estado: 'abierto' | 'ok' | 'falla'."""
-    if _opens_without_password(path):
-        return ("abierto", "ya estaba sin contraseña")
+    """Quita AMBOS tipos de contraseña: de apertura y de permisos/edición.
 
-    # 1) encontrar la contraseña que abre el PDF
+    Devuelve (estado, detalle). estado:
+      'abierto'  -> no tenía ninguna protección
+      'permisos' -> tenía solo restricciones de edición/impresión (ya quitadas)
+      'ok'       -> tenía contraseña de apertura (encontrada y quitada)
+      'falla'    -> tiene clave de apertura y no se adivinó
+    """
+    # ¿Abre sin contraseña de apertura?
+    try:
+        with pikepdf.open(path) as pdf:
+            encriptado = pdf.is_encrypted
+        if not encriptado:
+            return ("abierto", "sin ninguna protección")
+        # Abre, pero está cifrado => solo contraseña de PERMISOS (edición/impresión).
+        # Se quita reguardando sin cifrado; no hace falta adivinar nada.
+        _write_decrypted(path, "", replace)
+        return ("permisos", "restricciones de edición/impresión quitadas")
+    except pikepdf.PasswordError:
+        pass  # necesita contraseña de APERTURA
+
+    # Buscar la contraseña de apertura entre los candidatos
     pw = None
     for c in candidates:
         try:
@@ -93,18 +117,7 @@ def unlock_file(path: str, candidates: list[str], replace: bool):
     if pw is None:
         return ("falla", "ninguna contraseña funcionó")
 
-    # 2) escribir el PDF descifrado (cerrando el original ANTES de reemplazar,
-    #    porque Windows no permite mover sobre un archivo abierto)
-    if replace:
-        tmp = path + ".freethepdf.tmp"
-        with pikepdf.open(path, password=pw) as pdf:
-            pdf.save(tmp)
-        os.replace(tmp, path)
-    else:
-        out = path[:-4] + " SIN CLAVE.pdf" if path.lower().endswith(".pdf") \
-            else path + " SIN CLAVE.pdf"
-        with pikepdf.open(path, password=pw) as pdf:
-            pdf.save(out)
+    _write_decrypted(path, pw, replace)  # quita apertura Y permisos de una vez
     return ("ok", pw)
 
 
@@ -144,7 +157,7 @@ class App(_BASE):
         pad = dict(padx=12, pady=5)
         tk.Label(self, text="🔓  FREE THE PDF",
                  font=("Segoe UI", 18, "bold")).pack(anchor="w", **pad)
-        tk.Label(self, text="Quita la contraseña de apertura de tus PDFs.",
+        tk.Label(self, text="Quita las contraseñas de tus PDFs: de apertura y de edición/permisos.",
                  fg="#555").pack(anchor="w", padx=12)
 
         # zona de soltar
@@ -235,9 +248,13 @@ class App(_BASE):
                                    "Arrastra o agrega al menos un PDF o carpeta.")
             return
         if not self.clave.get().strip() and not self.pistas.get().strip():
-            messagebox.showwarning("FREE THE PDF",
-                                   "Escribe al menos el RFC/contraseña o alguna pista.")
-            return
+            if not messagebox.askyesno(
+                "FREE THE PDF",
+                "No escribiste RFC/contraseña.\n\n"
+                "Aun así puedo quitar las restricciones de EDICIÓN/impresión y "
+                "abrir los PDFs que no tengan contraseña de apertura.\n\n"
+                "¿Continuar de todos modos?"):
+                return
         self.btn.configure(state="disabled", text="Trabajando…")
         threading.Thread(target=self._work, daemon=True).start()
 
@@ -247,18 +264,20 @@ class App(_BASE):
             pdfs = collect_pdfs(list(self.items))
             self.write(f"PDFs a revisar: {len(pdfs)}  ·  claves a probar: {len(cands)}")
             self.write("-" * 52)
-            ok = ya = fail = 0
+            ok = perm = ya = fail = 0
             for p in pdfs:
                 estado, detalle = unlock_file(p, cands, self.replace.get())
                 name = os.path.basename(p)
                 if estado == "ok":
-                    ok += 1; self.write(f"✔ DESBLOQUEADO  ({detalle})  {name}")
+                    ok += 1; self.write(f"✔ apertura quitada   {name}")
+                elif estado == "permisos":
+                    perm += 1; self.write(f"🔧 edición liberada   {name}")
                 elif estado == "abierto":
-                    ya += 1; self.write(f"· ya sin clave   {name}")
+                    ya += 1; self.write(f"· ya estaba libre     {name}")
                 else:
-                    fail += 1; self.write(f"✘ sin suerte     {name}")
+                    fail += 1; self.write(f"✘ sin suerte (apertura)   {name}")
             self.write("-" * 52)
-            self.write(f"Desbloqueados: {ok}  ·  ya abiertos: {ya}  ·  sin suerte: {fail}")
+            self.write(f"Apertura: {ok}  ·  Edición: {perm}  ·  ya libres: {ya}  ·  sin suerte: {fail}")
             if fail:
                 self.write("Consejo: añade más pistas o revisa el RFC/clave y reintenta.")
         except Exception as e:

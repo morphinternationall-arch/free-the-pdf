@@ -239,13 +239,26 @@ def decrypt(path: str, pw: str, replace: bool) -> str:
     return out
 
 
+def pdf_status(path: str) -> str:
+    """'abierto' (sin protección) | 'permisos' (solo edición) | 'apertura'."""
+    try:
+        with pikepdf.open(path) as pdf:
+            return "permisos" if pdf.is_encrypted else "abierto"
+    except pikepdf.PasswordError:
+        return "apertura"
+
+
 def run_single(pdf: str, args):
-    if not is_encrypted(pdf):
-        print("Este PDF se abre SIN contraseña de apertura.")
-        print("(Si no te deja editar/imprimir es contraseña de permisos:")
-        print(" quítala con:  qpdf --decrypt entrada.pdf salida.pdf )")
+    st = pdf_status(pdf)
+    if st == "abierto":
+        print("Este PDF no tiene ninguna protección (apertura ni edición).")
         return
-    print(f"[*] PDF cifrado. Probando candidatos contra {pdf} ...")
+    if st == "permisos":
+        out = decrypt(pdf, "", args.replace)   # abre sin clave; reguardar lo libera
+        print(f"[+] Solo tenía contraseña de EDICIÓN/permisos. Quitada -> {out}")
+        return
+    # st == "apertura"
+    print(f"[*] PDF con contraseña de apertura. Probando candidatos contra {pdf} ...")
     pw, tries = crack(pdf, args)
     if pw is None:
         print(f"\n[-] Sin suerte tras {tries:,} intentos.")
@@ -254,7 +267,7 @@ def run_single(pdf: str, args):
         return
     print("\n" + "=" * 48)
     print(f"[+] CONTRASEÑA ENCONTRADA: {pw!r}  (tras {tries:,} intentos)")
-    out = decrypt(pdf, pw, args.replace)
+    out = decrypt(pdf, pw, args.replace)       # quita apertura Y permisos
     print(f"[+] PDF descifrado guardado en: {out}")
     print("=" * 48)
 
@@ -264,26 +277,32 @@ def run_batch(folder: Path, args):
                   if "SIN CLAVE" not in p.name.upper())
     print(f"[*] Lote: {len(pdfs)} PDF(s) bajo {folder}")
     print("-" * 56)
-    ok = ya = fail = 0
+    ap = perm = ya = fail = 0
     for p in pdfs:
         sp = str(p)
         rel = p.relative_to(folder)
-        if not is_encrypted(sp):
+        st = pdf_status(sp)
+        if st == "abierto":
             ya += 1
             if not args.quiet:
-                print(f"[ya abierto] {rel}")
+                print(f"[ya libre  ] {rel}")
+            continue
+        if st == "permisos":
+            decrypt(sp, "", args.replace)
+            perm += 1
+            print(f"[EDICION   ] {rel}")
             continue
         pw, tries = crack(sp, args)
         if pw is None:
             fail += 1
             print(f"[FALLA     ] {rel}  ({tries:,} intentos)")
             continue
-        out = decrypt(sp, pw, args.replace)
-        ok += 1
-        print(f"[OK {pw:<12}] {rel}")
+        decrypt(sp, pw, args.replace)
+        ap += 1
+        print(f"[APERTURA {pw:<10}] {rel}")
     print("-" * 56)
     accion = "reemplazados" if args.replace else "copias « SIN CLAVE »"
-    print(f"Descifrados: {ok} ({accion})  ·  ya abiertos: {ya}  ·  sin suerte: {fail}")
+    print(f"Apertura: {ap}  ·  Edición: {perm}  ·  ya libres: {ya}  ·  sin suerte: {fail}  ({accion})")
 
 
 if __name__ == "__main__":

@@ -1,8 +1,9 @@
 # 🔓 FREE THE PDF
 
-App sencilla para **quitar la contraseña de apertura de tus propios PDFs**
-(por ejemplo estados de cuenta del banco, cuya clave suele derivarse de un dato
-que conoces, como el RFC). Funciona en **Windows** y **Mac**.
+App sencilla para **quitar las contraseñas de tus propios PDFs** — tanto la de
+**apertura** como la de **edición/permisos** (por ejemplo estados de cuenta del
+banco, cuya clave suele derivarse de un dato que conoces, como el RFC).
+Funciona en **Windows** y **Mac**.
 
 > ⚠️ **Uso legítimo.** Úsala solo con documentos que te pertenecen o que estás
 > autorizado a abrir. No sirve para “romper” documentos de terceros.
@@ -48,6 +49,15 @@ Instala lo necesario la primera vez y abre la app.
 
 > El arrastrar y soltar usa `tkinterdnd2`. Si no está instalado, la app funciona
 > igual con los botones.
+
+### Los dos tipos de contraseña (ambos soportados)
+
+| Tipo | Qué pasa | ¿Necesitas la clave? |
+|------|----------|----------------------|
+| **Apertura** | El PDF te pide clave al abrirlo | Sí — escríbela o deja que la app pruebe variantes del RFC/pistas |
+| **Edición / permisos** | El PDF abre, pero no deja editar, imprimir o copiar | **No** — la app la quita sola |
+
+La app detecta automáticamente cuál tiene cada PDF y hace lo correcto.
 
 ### En lote desde la terminal
 
