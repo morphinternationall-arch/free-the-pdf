@@ -275,10 +275,10 @@ class App(_BASE):
         ttk.Button(f, text="Cargar diccionario propio… (opcional)",
                    command=self._pick_wordlist).pack(anchor="w", pady=(2, 0))
 
+        # El círculo y su etiqueta solo se muestran mientras se adivina
+        # (se empaquetan en _spin_start), para no ocupar espacio en reposo.
         self.spin = tk.Canvas(f, width=120, height=120, highlightthickness=0, bg=BG)
-        self.spin.pack(pady=(12, 2))
         self.prog_lbl = ttk.Label(f, text="", style="Muted.TLabel", anchor="center")
-        self.prog_lbl.pack()
 
         btns = ttk.Frame(f); btns.pack(anchor="w", pady=10)
         self.btn_guess = ttk.Button(btns, text="Intentar adivinar", style="Accent.TButton",
@@ -569,11 +569,15 @@ class App(_BASE):
         self._spin_on = True
         self._spin_tries = 0
         self._spin_last = ""
+        self.spin.pack(pady=(10, 2))      # mostrar el círculo
+        self.prog_lbl.pack()
         self._spin_tick()
 
     def _spin_stop(self):
         self._spin_on = False
         self.spin.delete("all")
+        self.spin.pack_forget()           # ocultarlo en reposo
+        self.prog_lbl.pack_forget()
         self.prog_lbl.config(text="")
 
     def _spin_tick(self):
