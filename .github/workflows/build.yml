@@ -1,0 +1,53 @@
+name: build
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:   # permite lanzarlo a mano desde la pestaña Actions
+
+permissions:
+  contents: write      # necesario para publicar la Release
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            asset: FREE-THE-PDF-Windows
+          - os: macos-latest
+            asset: FREE-THE-PDF-macOS
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Instalar dependencias
+        run: pip install pikepdf tkinterdnd2 pyinstaller
+
+      - name: Construir app
+        run: pyinstaller --noconfirm --windowed --collect-all tkinterdnd2 --name "FREE THE PDF" app.py
+
+      - name: Empaquetar (Windows)
+        if: runner.os == 'Windows'
+        run: Compress-Archive -Path "dist/FREE THE PDF/*" -DestinationPath "${{ matrix.asset }}.zip"
+
+      - name: Empaquetar (macOS)
+        if: runner.os == 'macOS'
+        run: cd dist && zip -r "../${{ matrix.asset }}.zip" "FREE THE PDF.app"
+
+      - name: Subir artefacto
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.asset }}
+          path: ${{ matrix.asset }}.zip
+
+      - name: Publicar en Release (al crear un tag v*)
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ${{ matrix.asset }}.zip

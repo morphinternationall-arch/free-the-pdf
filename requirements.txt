@@ -1,0 +1,4 @@
+# Núcleo
+pikepdf>=9
+# Opcional: habilita arrastrar y soltar en la app (si falta, la app usa botones)
+tkinterdnd2>=0.4

@@ -1,0 +1,20 @@
+# Nunca subir PDFs (pueden contener datos personales)
+*.pdf
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Builds de PyInstaller
+build/
+dist/
+*.spec
+
+# Temporales de la app
+*.freethepdf.tmp
+
+# Sistema
+.DS_Store
+Thumbs.db
