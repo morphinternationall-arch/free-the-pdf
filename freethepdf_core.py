@@ -16,6 +16,7 @@ Uso legítimo: solo con documentos que te pertenecen o estás autorizado a abrir
 
 from __future__ import annotations
 import os
+import sys
 import pikepdf
 
 
@@ -247,3 +248,95 @@ def read_metadata(path: str) -> dict:
         for k, v in dict(pdf.docinfo).items():
             info[str(k).lstrip("/")] = str(v)
     return info
+
+
+# --------------------------------------------------------------------------- #
+# Modo "No la conozco": diccionario incluido + mutaciones + PINs
+# --------------------------------------------------------------------------- #
+def resource_dir() -> str:
+    """Carpeta de recursos (funciona también dentro del .exe/.app de PyInstaller)."""
+    base = getattr(sys, "_MEIPASS", None)
+    return base or os.path.dirname(os.path.abspath(__file__))
+
+
+def bundled_wordlists() -> list[str]:
+    """Rutas de los diccionarios incluidos (carpeta 'wordlists')."""
+    d = os.path.join(resource_dir(), "wordlists")
+    if not os.path.isdir(d):
+        return []
+    return [os.path.join(d, f) for f in sorted(os.listdir(d))
+            if f.lower().endswith(".txt")]
+
+
+_LEET = str.maketrans("aeios", "@3105")
+
+
+def _mutations(word: str):
+    """Variantes típicas de una palabra (mayúsculas, años, símbolos, leet)."""
+    word = word.strip()
+    if not word or word.startswith("#"):
+        return
+    forms = {word, word.lower(), word.capitalize(), word.upper()}
+    for f in forms:
+        yield f
+        for s in ("!", ".", "@", "*", "123", "1234"):
+            yield f + s
+        for y in range(2015, 2028):
+            yield f"{f}{y}"
+            yield f"{f}{y}!"
+    leet = word.lower().translate(_LEET)
+    if leet != word.lower():
+        yield leet
+        yield leet + "!"
+
+
+def iter_guess(hints: str = "", wordlist_paths=None, mutate: bool = True,
+               pin_min: int = 0, pin_max: int = 0):
+    """Genera candidatos en orden: pistas -> diccionario(s) -> PINs numéricos."""
+    for c in build_candidates(hints, hints):   # pistas del usuario primero
+        yield c
+
+    for wp in (wordlist_paths or []):
+        try:
+            with open(wp, "r", encoding="utf-8", errors="ignore") as fh:
+                for line in fh:
+                    w = line.strip()
+                    if not w or w.startswith("#"):
+                        continue
+                    if mutate:
+                        yield from _mutations(w)
+                    else:
+                        yield w
+        except OSError:
+            continue
+
+    if pin_min and pin_max and pin_min <= pin_max:
+        for d in range(pin_min, pin_max + 1):
+            for n in range(10 ** d):
+                yield str(n).zfill(d)
+
+
+def crack(path: str, candidates, should_cancel=None, on_progress=None):
+    """Prueba candidatos contra el PDF.
+    Devuelve (password|None, intentos, cancelado:bool)."""
+    tries = 0
+    for pw in candidates:
+        if should_cancel is not None and should_cancel():
+            return (None, tries, True)
+        tries += 1
+        if on_progress is not None and tries % 200 == 0:
+            on_progress(tries, pw)
+        try:
+            with pikepdf.open(path, password=pw):
+                return (pw, tries, False)
+        except pikepdf.PasswordError:
+            continue
+    return (None, tries, False)
+
+
+def apply_unlock(path: str, password: str, replace: bool) -> str:
+    """Guarda el PDF descifrado usando una contraseña ya encontrada."""
+    tmp = path + ".ftp.tmp"
+    with pikepdf.open(path, password=password) as pdf:
+        pdf.save(tmp)
+    return _finalize(path, tmp, replace, " SIN CLAVE")

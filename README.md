@@ -18,6 +18,7 @@ Funciona en **Windows** y **Mac**.
 | ✂️ **Dividir** | Separa por página o por rangos (`1-3,5,8-10`) |
 | 🗜️ **Comprimir** | Optimiza y reduce el tamaño (si no reduce, deja el original intacto) |
 | 🧹 **Metadatos** | Borra autor, título, software y datos XMP |
+| 🔎 **Adivinar** | Si **no** conoces la clave de apertura: la busca con un **diccionario incluido** + mutaciones y PINs (con progreso y cancelar) |
 | 👁️ **Visor** | Previsualiza las páginas, con navegación y zoom |
 
 Todo funciona **en lote** (varios archivos y carpetas, incluidas subcarpetas),
@@ -65,6 +66,18 @@ python app.py
 |------|----------|----------------------|
 | **Apertura** | El PDF pide clave al abrirlo | Sí — escríbela o deja que pruebe variantes de la contraseña/pistas |
 | **Edición / permisos** | Abre, pero no deja editar/imprimir/copiar | **No** — se quita sola |
+
+#### ¿No recuerdas la contraseña de apertura?
+
+Usa la pestaña **Adivinar**. Trae un **diccionario de contraseñas comunes
+incluido** (no necesitas conseguir nada), le aplica mutaciones (años, símbolos,
+leet, mayúsculas) y, si quieres, prueba **PINs numéricos**. También puedes
+cargar tu propio diccionario. Tiene barra de progreso y botón de cancelar.
+
+> Es un ataque **dirigido**, no fuerza bruta a ciegas: el cifrado AES del PDF
+> va a ~200–300 claves/s, así que probar “todo” sería inviable. Funciona bien
+> con contraseñas comunes o cercanas a tus pistas; no con claves largas y
+> aleatorias.
 
 ---
 

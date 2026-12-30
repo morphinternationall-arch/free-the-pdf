@@ -108,6 +108,8 @@ class App(_BASE):
         self.page_idx = 0
         self.zoom = 1.0
         self._imgref = None
+        self._cancel = threading.Event()
+        self.custom_wordlist = None
         self._build()
 
     # ------------------------------- layout ------------------------------- #
@@ -158,7 +160,7 @@ class App(_BASE):
         ttk.Checkbutton(left, text="Reemplazar originales (si no, crea copias nuevas)",
                         variable=self.replace).pack(anchor="w")
 
-        nb = ttk.Notebook(left)
+        self.nb = nb = ttk.Notebook(left)
         nb.pack(fill="x", pady=(10, 8))
         self._tab_liberar(nb)
         self._tab_proteger(nb)
@@ -166,6 +168,7 @@ class App(_BASE):
         self._tab_dividir(nb)
         self._tab_comprimir(nb)
         self._tab_metadatos(nb)
+        self._tab_adivinar(nb)
 
         ttk.Label(left, text="Registro", style="Muted.TLabel").pack(anchor="w")
         self.log = scrolledtext.ScrolledText(left, height=8, state="disabled",
@@ -236,6 +239,50 @@ class App(_BASE):
                    command=self._do_ver_meta).pack(anchor="w", pady=(10, 4))
         ttk.Button(f, text="Limpiar metadatos", style="Accent.TButton",
                    command=lambda: self._go(self._do_metadatos)).pack(anchor="w", pady=(2, 0))
+
+    def _tab_adivinar(self, nb):
+        f = self._tab(nb, "Adivinar")
+        ttk.Label(f, text="Para cuando NO conoces la contraseña de apertura.\n"
+                          "Usa un diccionario incluido + tus pistas (pestaña Liberar).\n"
+                          "Es dirigido: puede tardar. Puedes cancelar cuando quieras.",
+                  justify="left").pack(anchor="w")
+
+        self.use_dic = tk.BooleanVar(value=True)
+        self.mutate = tk.BooleanVar(value=True)
+        self.use_pins = tk.BooleanVar(value=False)
+        ttk.Checkbutton(f, text="Usar diccionario incluido",
+                        variable=self.use_dic).pack(anchor="w", pady=(10, 0))
+        ttk.Checkbutton(f, text="Aplicar mutaciones (años, símbolos, leet)",
+                        variable=self.mutate).pack(anchor="w")
+
+        pins = ttk.Frame(f); pins.pack(anchor="w", pady=(2, 0))
+        ttk.Checkbutton(pins, text="Probar PINs numéricos de",
+                        variable=self.use_pins).pack(side="left")
+        self.pin_min = ttk.Entry(pins, width=3); self.pin_min.insert(0, "4")
+        self.pin_min.pack(side="left", padx=3)
+        ttk.Label(pins, text="a").pack(side="left")
+        self.pin_max = ttk.Entry(pins, width=3); self.pin_max.insert(0, "5")
+        self.pin_max.pack(side="left", padx=3)
+        ttk.Label(pins, text="dígitos").pack(side="left")
+
+        self.wl_label = ttk.Label(f, text="Diccionario propio: (ninguno)",
+                                  style="Muted.TLabel")
+        self.wl_label.pack(anchor="w", pady=(6, 0))
+        ttk.Button(f, text="Cargar diccionario propio… (opcional)",
+                   command=self._pick_wordlist).pack(anchor="w", pady=(2, 0))
+
+        self.prog = ttk.Progressbar(f, mode="indeterminate", length=260)
+        self.prog.pack(anchor="w", pady=(10, 2))
+        self.prog_lbl = ttk.Label(f, text="", style="Muted.TLabel")
+        self.prog_lbl.pack(anchor="w")
+
+        btns = ttk.Frame(f); btns.pack(anchor="w", pady=10)
+        self.btn_guess = ttk.Button(btns, text="Intentar adivinar", style="Accent.TButton",
+                                    command=self._go_guess)
+        self.btn_guess.pack(side="left")
+        self.btn_cancel = ttk.Button(btns, text="Cancelar", command=self._cancel_guess,
+                                     state="disabled")
+        self.btn_cancel.pack(side="left", padx=8)
 
     # ------------------------------- visor ------------------------------- #
     def _build_viewer(self, right):
@@ -467,6 +514,79 @@ class App(_BASE):
                 self.write(f"   {k}: {v}")
         else:
             self.write("   (sin metadatos)")
+
+    # --------------------------- adivinar (sin clave) -------------------- #
+    def _pick_wordlist(self):
+        p = filedialog.askopenfilename(title="Elige un diccionario (.txt)",
+                                       filetypes=[("Texto", "*.txt"), ("Todos", "*.*")])
+        if p:
+            self.custom_wordlist = p
+            self.wl_label.config(text=f"Diccionario propio: {os.path.basename(p)}")
+
+    def _go_guess(self):
+        pdfs = [p for p in self._pdfs() if core.pdf_status(p) == "apertura"]
+        if not pdfs:
+            self.write("No hay PDFs con contraseña de apertura en la lista.")
+            return
+        wl = core.bundled_wordlists() if self.use_dic.get() else []
+        if self.custom_wordlist:
+            wl = wl + [self.custom_wordlist]
+        pmin = pmax = 0
+        if self.use_pins.get():
+            try:
+                pmin = int(self.pin_min.get()); pmax = int(self.pin_max.get())
+            except ValueError:
+                self.write("PINs: escribe números válidos (ej. 4 y 6)."); return
+        if not wl and not pmin and not self.clave.get().strip() and not self.pistas.get().strip():
+            self.write("Activa el diccionario, los PINs, o escribe alguna pista."); return
+
+        self._cancel.clear()
+        self.btn_guess.config(state="disabled")
+        self.btn_cancel.config(state="normal")
+        self.prog.start(12)
+        hints = ", ".join(x for x in (self.clave.get(), self.pistas.get()) if x.strip())
+        args = (pdfs, wl, self.mutate.get(), pmin, pmax, hints)
+        threading.Thread(target=self._do_adivinar, args=args, daemon=True).start()
+
+    def _cancel_guess(self):
+        self._cancel.set()
+        self.write("Cancelando…")
+
+    def _guess_progress(self, tries, last):
+        self.after(0, lambda: self.prog_lbl.config(
+            text=f"probadas: {tries:,} · última: {last[:24]}"))
+
+    def _do_adivinar(self, pdfs, wl, mutate, pmin, pmax, hints):
+        try:
+            self.write(f"— Adivinar: {len(pdfs)} PDF(s) con clave de apertura —")
+            found = 0
+            for p in pdfs:
+                nm = os.path.basename(p)
+                self.write(f"  probando {nm} …")
+                it = core.iter_guess(hints, wl, mutate, pmin, pmax)
+                pw, tries, canc = core.crack(
+                    p, it, should_cancel=self._cancel.is_set,
+                    on_progress=self._guess_progress)
+                if canc:
+                    self.write(f"✋ cancelado en {nm} (tras {tries:,} intentos)")
+                    break
+                if pw is not None:
+                    core.apply_unlock(p, pw, self.replace.get())
+                    found += 1
+                    self.write(f"✔ ENCONTRADA: «{pw}»  ({tries:,} intentos)  {nm}")
+                else:
+                    self.write(f"✘ sin suerte en {nm} ({tries:,} intentos)")
+            self.write(f"Adivinadas: {found}")
+        except Exception as e:
+            self.write(f"ERROR: {e}")
+        finally:
+            self.after(0, self._guess_done)
+
+    def _guess_done(self):
+        self.prog.stop()
+        self.prog_lbl.config(text="")
+        self.btn_guess.config(state="normal")
+        self.btn_cancel.config(state="disabled")
 
 
 if __name__ == "__main__":

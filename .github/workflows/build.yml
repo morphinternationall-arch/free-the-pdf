@@ -16,8 +16,10 @@ jobs:
         include:
           - os: windows-latest
             asset: FREE-THE-PDF-Windows
+            sep: ";"
           - os: macos-latest
             asset: FREE-THE-PDF-macOS
+            sep: ":"
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -30,7 +32,7 @@ jobs:
         run: pip install pikepdf tkinterdnd2 pypdfium2 pillow pyinstaller
 
       - name: Construir app
-        run: pyinstaller --noconfirm --windowed --collect-all tkinterdnd2 --collect-all pypdfium2 --name "FREE THE PDF" app.py
+        run: pyinstaller --noconfirm --windowed --collect-all tkinterdnd2 --collect-all pypdfium2 --add-data "wordlists${{ matrix.sep }}wordlists" --name "FREE THE PDF" app.py
 
       - name: Empaquetar (Windows)
         if: runner.os == 'Windows'
