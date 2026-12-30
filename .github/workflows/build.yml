@@ -27,10 +27,10 @@ jobs:
           python-version: "3.12"
 
       - name: Instalar dependencias
-        run: pip install pikepdf tkinterdnd2 pyinstaller
+        run: pip install pikepdf tkinterdnd2 pypdfium2 pillow pyinstaller
 
       - name: Construir app
-        run: pyinstaller --noconfirm --windowed --collect-all tkinterdnd2 --name "FREE THE PDF" app.py
+        run: pyinstaller --noconfirm --windowed --collect-all tkinterdnd2 --collect-all pypdfium2 --name "FREE THE PDF" app.py
 
       - name: Empaquetar (Windows)
         if: runner.os == 'Windows'

@@ -1,4 +1,7 @@
-# Núcleo
+# Núcleo (obligatorio)
 pikepdf>=9
-# Opcional: habilita arrastrar y soltar en la app (si falta, la app usa botones)
+# Opcional: arrastrar y soltar en la app (si falta, se usan los botones)
 tkinterdnd2>=0.4
+# Opcional: visor de PDF integrado
+pypdfium2>=4
+pillow>=10
