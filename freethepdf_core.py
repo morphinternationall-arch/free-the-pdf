@@ -259,13 +259,27 @@ def resource_dir() -> str:
     return base or os.path.dirname(os.path.abspath(__file__))
 
 
+def wordlist_dirs() -> list[str]:
+    """Carpetas donde buscar diccionarios: la de recursos (incluidos dentro
+    del .exe/.app) y una carpeta 'wordlists' suelta JUNTO al ejecutable, para
+    que el usuario pueda añadir listas grandes (rockyou, etc.) sin recompilar."""
+    dirs = [os.path.join(resource_dir(), "wordlists")]
+    if getattr(sys, "frozen", False):
+        dirs.append(os.path.join(os.path.dirname(sys.executable), "wordlists"))
+    return [d for d in dirs if os.path.isdir(d)]
+
+
 def bundled_wordlists() -> list[str]:
-    """Rutas de los diccionarios incluidos (carpeta 'wordlists')."""
-    d = os.path.join(resource_dir(), "wordlists")
-    if not os.path.isdir(d):
-        return []
-    return [os.path.join(d, f) for f in sorted(os.listdir(d))
-            if f.lower().endswith(".txt")]
+    """Rutas de todos los diccionarios .txt disponibles, sin duplicar por
+    nombre (la copia suelta junto al .exe tiene prioridad)."""
+    seen: set[str] = set()
+    out: list[str] = []
+    for d in wordlist_dirs():
+        for f in sorted(os.listdir(d)):
+            if f.lower().endswith(".txt") and f not in seen:
+                seen.add(f)
+                out.append(os.path.join(d, f))
+    return out
 
 
 _LEET = str.maketrans("aeios", "@3105")
@@ -316,9 +330,14 @@ def iter_guess(hints: str = "", wordlist_paths=None, mutate: bool = True,
                 yield str(n).zfill(d)
 
 
-def crack(path: str, candidates, should_cancel=None, on_progress=None):
-    """Prueba candidatos contra el PDF.
-    Devuelve (password|None, intentos, cancelado:bool)."""
+def crack(path: str, candidates, should_cancel=None, on_progress=None,
+          workers: int = 1):
+    """Prueba candidatos contra el PDF. Devuelve (password|None, intentos,
+    cancelado:bool). Con workers>1 reparte el trabajo en varios hilos: el
+    límite real es el AES del PDF, así que acelera, pero no linealmente."""
+    if workers and workers > 1:
+        return _crack_parallel(path, candidates, should_cancel, on_progress,
+                               workers)
     tries = 0
     for pw in candidates:
         if should_cancel is not None and should_cancel():
@@ -332,6 +351,54 @@ def crack(path: str, candidates, should_cancel=None, on_progress=None):
         except pikepdf.PasswordError:
             continue
     return (None, tries, False)
+
+
+def _crack_parallel(path, candidates, should_cancel, on_progress, workers):
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+
+    it = iter(candidates)
+    it_lock = threading.Lock()
+    cnt_lock = threading.Lock()
+    stop = threading.Event()
+    found = [None]
+    tries = [0]
+
+    def next_candidate():
+        with it_lock:
+            try:
+                return next(it)
+            except StopIteration:
+                return None
+
+    def worker():
+        while not stop.is_set():
+            if should_cancel is not None and should_cancel():
+                stop.set()
+                return
+            pw = next_candidate()
+            if pw is None:
+                return
+            with cnt_lock:
+                tries[0] += 1
+                n = tries[0]
+            if on_progress is not None and n % 200 == 0:
+                on_progress(n, pw)
+            try:
+                with pikepdf.open(path, password=pw):
+                    found[0] = pw
+                    stop.set()
+                    return
+            except pikepdf.PasswordError:
+                pass
+
+    with ThreadPoolExecutor(max_workers=workers) as ex:
+        for fut in [ex.submit(worker) for _ in range(workers)]:
+            fut.result()
+
+    cancelled = (found[0] is None and should_cancel is not None
+                 and should_cancel())
+    return (found[0], tries[0], cancelled)
 
 
 def apply_unlock(path: str, password: str, replace: bool) -> str:

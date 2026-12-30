@@ -34,6 +34,20 @@ jobs:
       - name: Construir app
         run: pyinstaller --noconfirm --windowed --collect-all tkinterdnd2 --collect-all pypdfium2 --add-data "wordlists${{ matrix.sep }}wordlists" --name "FREE THE PDF" app.py
 
+      - name: Listas sueltas junto al .exe + lista de 1 millón (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          dest="dist/FREE THE PDF/wordlists"
+          mkdir -p "$dest"
+          cp wordlists/*.txt "$dest"/ 2>/dev/null || true
+          cp wordlists/CREDITS.md "$dest"/ 2>/dev/null || true
+          url="https://raw.githubusercontent.com/danielmiessler/SecLists/master/Passwords/Common-Credentials/xato-net-10-million-passwords-1000000.txt"
+          curl -fsSL "$url" -o "$dest/xato-net-10-million-passwords-1000000.txt" \
+            && echo "lista de 1M añadida" \
+            || echo "no se pudo bajar la de 1M; se omite"
+          ls -la "$dest"
+
       - name: Empaquetar (Windows)
         if: runner.os == 'Windows'
         run: Compress-Archive -Path "dist/FREE THE PDF/*" -DestinationPath "${{ matrix.asset }}.zip"

@@ -69,15 +69,27 @@ python app.py
 
 #### ¿No recuerdas la contraseña de apertura?
 
-Usa la pestaña **Adivinar**. Trae un **diccionario de contraseñas comunes
-incluido** (no necesitas conseguir nada), le aplica mutaciones (años, símbolos,
-leet, mayúsculas) y, si quieres, prueba **PINs numéricos**. También puedes
-cargar tu propio diccionario. Tiene barra de progreso y botón de cancelar.
+Usa la pestaña **Adivinar**. Trae **varios diccionarios incluidos** (no
+necesitas conseguir nada), les aplica mutaciones (años, símbolos, leet,
+mayúsculas) y, si quieres, prueba **PINs numéricos**. Usa **todos los núcleos**
+de tu CPU. Tiene un círculo de progreso con el contador y botón de cancelar.
 
-> Es un ataque **dirigido**, no fuerza bruta a ciegas: el cifrado AES del PDF
-> va a ~200–300 claves/s, así que probar “todo” sería inviable. Funciona bien
-> con contraseñas comunes o cercanas a tus pistas; no con claves largas y
-> aleatorias.
+**Diccionarios incluidos** (ver `wordlists/CREDITS.md`): una lista propia en
+español más listas curadas de **[SecLists](https://github.com/danielmiessler/SecLists)**
+(MIT): top 10k, darkweb-10k, probable-12k, NCSC-100k y xato-100k. En la descarga
+de Windows se añade suelta la de **1 millón**.
+
+**¿Quieres una lista más grande (p. ej. rockyou)?** No hace falta recompilar:
+copia tu `.txt` dentro de la carpeta **`wordlists/`** que está **junto al
+ejecutable** y la app la usará automáticamente.
+
+> **La verdad sobre la velocidad.** El límite NO es leer la lista (eso es
+> instantáneo), sino la prueba **AES** de cada contraseña: ~200 claves/s por
+> núcleo (~500/s en paralelo). Cambiar el formato del `.txt` no acelera nada.
+> Por eso es un ataque **dirigido**: funciona con contraseñas comunes o
+> cercanas a tus pistas, no con claves largas y aleatorias. Para fuerza bruta
+> masiva de verdad (millones/seg) se usa **hashcat/John con GPU**, que es una
+> herramienta aparte.
 
 ---
 

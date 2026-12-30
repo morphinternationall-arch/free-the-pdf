@@ -247,14 +247,14 @@ class App(_BASE):
     def _tab_adivinar(self, nb):
         f = self._tab(nb, "Adivinar")
         ttk.Label(f, text="Para cuando NO conoces la contraseña de apertura.\n"
-                          "Usa un diccionario incluido + tus pistas (pestaña Liberar).\n"
-                          "Es dirigido: puede tardar. Puedes cancelar cuando quieras.",
+                          "Usa diccionarios incluidos + tus pistas (pestaña Liberar),\n"
+                          "en varios núcleos. Puedes cancelar cuando quieras.",
                   justify="left").pack(anchor="w")
 
         self.use_dic = tk.BooleanVar(value=True)
         self.mutate = tk.BooleanVar(value=True)
         self.use_pins = tk.BooleanVar(value=False)
-        ttk.Checkbutton(f, text="Usar diccionario incluido",
+        ttk.Checkbutton(f, text="Usar diccionarios incluidos (todos)",
                         variable=self.use_dic).pack(anchor="w", pady=(10, 0))
         ttk.Checkbutton(f, text="Aplicar mutaciones (años, símbolos, leet)",
                         variable=self.mutate).pack(anchor="w")
@@ -605,9 +605,10 @@ class App(_BASE):
                 nm = os.path.basename(p)
                 self.write(f"  probando {nm} …")
                 it = core.iter_guess(hints, wl, mutate, pmin, pmax)
+                workers = min(12, (os.cpu_count() or 1))
                 pw, tries, canc = core.crack(
                     p, it, should_cancel=self._cancel.is_set,
-                    on_progress=self._guess_progress)
+                    on_progress=self._guess_progress, workers=workers)
                 if canc:
                     self.write(f"✋ cancelado en {nm} (tras {tries:,} intentos)")
                     break
